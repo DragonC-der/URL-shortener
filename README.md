@@ -1,6 +1,13 @@
 # URL Shortener
 
-A backend-focused URL shortener built with **Java 21, Spring Boot 3.3, PostgreSQL, JPA/Hibernate, Docker, and a small HTML/CSS/JavaScript UI**.
+A backend-focused URL shortener built with **Java 21, Spring Boot 3, PostgreSQL, and Docker**. The project goes beyond storing `{shortCode -> URL}` in a basic map by implementing Base62 code generation, a custom LRU cache, token-bucket rate limiting, URL expiry, click analytics, and a small browser UI.
+
+![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
+![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen?logo=springboot)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-supported-blue?logo=postgresql)
+![Docker](https://img.shields.io/badge/Docker-supported-2496ED?logo=docker)
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
+
 
 The project goes beyond a basic `shortCode -> URL` map by implementing:
 
@@ -20,7 +27,7 @@ The project goes beyond a basic `shortCode -> URL` map by implementing:
 
 ## Live Demo
 
-[**🚀 Open Live App**](https://url-shortener-43x2.onrender.com/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Open%20App-blue?style=for-the-badge&logo=render)](https://url-shortener-43x2.onrender.com/)
 
 [**💻 View Source on GitHub**](https://github.com/DragonC-der/URL-shortener)
 
