@@ -1,0 +1,45 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Test configuration — active whenever Maven runs `mvn test`.
+#
+# Why H2 here?
+#   The main application.yml points at PostgreSQL (the real production DB).
+#   JUnit tests must never talk to production or require an external DB to be
+#   running.  H2 is an in-memory database that boots inside the same JVM as
+#   the test — no install, no server, no state left behind after the suite
+#   finishes.  Spring Boot auto-configures it when it sees H2 on the classpath
+#   and no explicit datasource URL has been set.
+#
+# create-drop:
+#   Hibernate creates all tables at the start of each test context and drops
+#   them when the context shuts down.  Every test run starts with a clean
+#   schema — no data from a previous run can leak in and cause false failures.
+# ─────────────────────────────────────────────────────────────────────────────
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+
+  # Disable the H2 web console — not needed in test runs
+  h2:
+    console:
+      enabled: false
+
+# App-level values the services read via @Value — must be present or the
+# Spring context will fail to start, which would abort every @SpringBootTest.
+app:
+  base-url: http://localhost
+  default-expiry-days: 30
+  rate-limit:
+    capacity: 10
+    refill-per-minute: 10
+  cleanup:
+    interval-ms: 3600000
