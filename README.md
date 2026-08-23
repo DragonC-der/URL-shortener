@@ -351,7 +351,7 @@ url-shortener/
 │       │   ├── service/
 │       │   └── util/
 │       └── resources/application.yml
-└──
+└──|
 ```
 
 ## Limitations
