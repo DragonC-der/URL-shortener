@@ -214,7 +214,7 @@ Returns:
 
 ```text
 302 Found
-Location: <original URL>
+Location: https://url-shortener-43x2.onrender.com/
 ```
 
 ### Analytics
@@ -238,7 +238,7 @@ Returns the short URL's metadata, total clicks, and recent click information.
 The H2 profile is the easiest way to run the application locally without installing PostgreSQL.
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/DragonC-der/URL-shortener
 cd url-shortener
 mvn spring-boot:run -Dspring-boot.run.profiles=h2
 ```
