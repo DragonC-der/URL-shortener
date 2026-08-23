@@ -1,178 +1,149 @@
 # URL Shortener
 
-A backend-focused URL shortener built with **Java 21, Spring Boot 3, PostgreSQL, and Docker**. The project goes beyond storing `{shortCode -> URL}` in a basic map by implementing Base62 code generation, a custom LRU cache, token-bucket rate limiting, URL expiry, click analytics, and a small browser UI.
+A backend-focused URL shortener built with **Java 21, Spring Boot 3.3, PostgreSQL, JPA/Hibernate, Docker, and a small HTML/CSS/JavaScript UI**.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Open%20App-blue?style=for-the-badge&logo=render)](https://url-shortener-43x2.onrender.com/)
+The project goes beyond a basic `shortCode -> URL` map by implementing:
 
-![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
-![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen?logo=springboot)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-supported-blue?logo=postgresql)
-![Docker](https://img.shields.io/badge/Docker-supported-2496ED?logo=docker)
-![License](https://img.shields.io/badge/license-MIT-lightgrey)
+- Custom **Base62** short-code generation from database IDs
+- Optional **custom aliases** with collision checking
+- A hand-built **O(1) LRU cache** using `HashMap + doubly linked list`
+- **Token-bucket rate limiting** per client IP
+- URL **expiry** with `410 Gone` for expired links
+- **Click analytics** with timestamp, referrer, client IP, and total clicks
+- Scheduled cleanup of expired URLs
+- Reuse of released auto-generated short codes
+- PostgreSQL persistence with an H2 configuration for local testing
+- Docker packaging
+- A small browser UI for trying the service
 
-## What the project does
+> This is a portfolio-scale backend project. The cache and rate limiter are local to one application instance, and analytics writes are currently synchronous on the redirect path.
 
-The application provides three main flows:
+## Live Demo
 
-1. **Create a short URL** from a long URL.
-2. **Redirect** from the short code to the original URL.
-3. **Inspect analytics** for a short code.
+[**🚀 Open Live App**](https://url-shortener-43x2.onrender.com/)
 
-It also includes optional custom aliases and expiry dates, request rate limiting, an in-memory cache for redirect lookups, and scheduled cleanup of expired URLs.
-
-## Features
-
-- **Base62 short codes** generated from database IDs for auto-generated URLs
-- **Custom aliases** with collision checking
-- **O(1) LRU cache** implemented using `HashMap` + doubly linked list
-- **Token-bucket rate limiter** per client IP
-- **URL expiry** with `410 Gone` for expired links
-- **Click analytics** including timestamp, referrer, client IP, and total click count
-- **Scheduled cleanup** for expired mappings
-- **Freed-code reuse** for previously released auto-generated codes
-- **PostgreSQL** persistence
-- **H2 profile** for local development/testing without PostgreSQL
-- **Dockerfile** for containerized deployment
-- Small static frontend for trying the application in a browser
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 3.3 |
-| Web | Spring MVC / REST |
-| Persistence | Spring Data JPA / Hibernate |
-| Database | PostgreSQL |
-| Local DB option | H2 |
-| Build | Maven |
-| Containerization | Docker |
-| Frontend | HTML/CSS/JavaScript |
+[**💻 View Source on GitHub**](https://github.com/DragonC-der/URL-shortener)
 
 ## Architecture
 
 ```text
-                        Client / Browser
-                              |
-                 +------------+-------------+
-                 |                          |
-          POST /api/shorten          GET /{shortCode}
-                 |                          |
-                 +------------+-------------+
-                              |
-                    UrlShortenerController
-                              |
-              +---------------+----------------+
-              |               |                |
-      RateLimiterService  UrlShortenerService  AnalyticsService
-              |               |                |
-        TokenBucket      LRU Cache              |
-                              |                |
-                         PostgreSQL <-----------+
+Client / Browser
+       |
+       +-------------------+--------------------+
+       |                                        |
+POST /api/shorten                         GET /{shortCode}
+       |                                        |
+       +--------------------+-------------------+
+                            |
+                  UrlShortenerController
+                            |
+           +----------------+----------------+
+           |                |                |
+   RateLimiterService  UrlShortenerService  AnalyticsService
+           |                |                |
+      TokenBucket       LRU Cache        ClickEventRepository
+                            |
+                       PostgreSQL
 ```
 
 ### Redirect path
 
-The redirect endpoint is the hot path of the application:
-
 ```text
 GET /{shortCode}
-      |
-      v
-  LRU cache
-      |
-   hit | miss
-      |    |
-      |    v
-      | PostgreSQL
-      |    |
-      +----+
-           |
-           v
-   check expiry
-           |
-           v
-   record click + analytics
-           |
-           v
+       |
+       v
+    LRU cache
+     /     \
+   hit     miss
+   |         |
+   |      PostgreSQL
+   |         |
+   +---------+
+         |
+    check expiry
+         |
+    record click
+         |
       HTTP 302
 ```
 
-The cache is **cache-aside**: the application checks the LRU cache first, queries PostgreSQL on a miss, and then inserts the result into the cache.
+The redirect lookup uses a cache-aside strategy: the application checks the in-memory LRU cache first, queries the database on a miss, and then caches the result.
 
-Click-count updates and click-event persistence currently happen **synchronously as part of the redirect request**. They are kept in separate service logic, but they are not an asynchronous queue-based analytics pipeline.
+## Short-Code Generation
 
-## How short codes are generated
-
-For an auto-generated URL, the application first creates the database row so it receives an auto-increment ID. That ID is then encoded in Base62:
+For an automatically generated URL:
 
 ```text
-Database ID  ->  Base62  ->  Short Code
-     125     ->   "cb"   ->  /cb
+Database ID -> Base62 -> short code
+
+125 -> cb -> /cb
 ```
 
-Because the code comes from the database ID, two auto-generated URLs cannot receive the same generated code while using distinct IDs.
-
-Custom aliases are different: because the user chooses the value, the application explicitly checks whether the alias already exists and also relies on the database uniqueness constraint.
+Because the code is derived from a unique database ID, auto-generated codes are collision-free by construction. Custom aliases are checked explicitly and protected by the database uniqueness constraint.
 
 ## LRU Cache
 
-The redirect cache is implemented manually using:
+The cache is implemented manually with:
 
 ```text
 HashMap<String, Node>
         +
-Doubly linked list
+Doubly Linked List
 ```
 
-This gives:
+This provides average:
 
 | Operation | Complexity |
 |---|---:|
-| Cache lookup | O(1) average |
-| Insert/update | O(1) average |
-| Move recently used item | O(1) |
-| Evict least recently used item | O(1) |
+| Lookup | O(1) |
+| Insert / Update | O(1) |
+| Move to MRU | O(1) |
+| Evict LRU | O(1) |
 
-The current cache is **in-memory and local to a single application instance**.
+The current implementation is synchronized and local to one JVM instance. A distributed deployment would typically use Redis or another shared cache.
 
 ## Rate Limiting
 
-Short URL creation is protected with a **token-bucket rate limiter**.
+Short-URL creation is protected using a **token bucket** per client IP.
 
-The default configuration is:
+Default configuration:
 
 ```text
-Bucket capacity:       10 tokens
-Refill rate:           10 tokens / minute
+Capacity:             10 tokens
+Refill rate:          10 tokens / minute
 ```
 
-A request consumes one token. When no token is available, the API returns `429 Too Many Requests`.
+When a bucket is empty, the API returns:
 
-The rate-limiter state is stored in a `ConcurrentHashMap` and is therefore also **local to the current application instance**.
+```text
+429 Too Many Requests
+```
+
+The limiter state is stored in memory, so the limit is per application instance rather than globally distributed.
 
 ## URL Expiry and Code Reuse
 
-Each URL has an expiry time. The redirect path checks expiry and returns `410 Gone` for an expired link.
+Each mapping stores an optional expiry time. The redirect path checks expiry and returns `410 Gone` for an expired link.
 
-A scheduled cleanup job runs once per hour by default and removes expired mappings from the database.
-
-For auto-generated codes, the cleanup process also places released codes into a small reuse pool. New auto-generated URLs try that pool before creating a new database row and Base62 code.
-
-This is separate from database sequence behavior: deleting a database row does not normally cause PostgreSQL/H2 to reuse its old auto-increment ID.
+A scheduled cleanup job removes expired mappings. Auto-generated codes released by cleanup are placed into a small reuse pool so they can be assigned again before creating a new database-ID-based code.
 
 ## Analytics
 
 For each redirect, the application records:
 
-- short code / URL mapping
+- short-code / URL mapping
 - click timestamp
 - referrer
 - client IP
+- click count
 
-The analytics endpoint returns total clicks and the most recent click information.
+Analytics are available through:
 
-> **Privacy note:** client IP addresses are currently stored as received. A production system handling real users would need an explicit retention/privacy policy and possibly anonymization or hashing.
+```text
+GET /api/analytics/{shortCode}
+```
+
+Analytics writes currently happen synchronously during the redirect request. A higher-volume architecture could move click events to Kafka/RabbitMQ and process them asynchronously.
 
 ## REST API
 
@@ -183,7 +154,7 @@ POST /api/shorten
 Content-Type: application/json
 ```
 
-Example request:
+Example:
 
 ```json
 {
@@ -210,12 +181,7 @@ Response:
 GET /{shortCode}
 ```
 
-Returns:
-
-```text
-302 Found
-Location: https://url-shortener-43x2.onrender.com/
-```
+Returns `302 Found` with the original URL in the `Location` header.
 
 ### Analytics
 
@@ -223,7 +189,67 @@ Location: https://url-shortener-43x2.onrender.com/
 GET /api/analytics/{shortCode}
 ```
 
-Returns the short URL's metadata, total clicks, and recent click information.
+Returns the URL metadata, total clicks, and recent click information.
+
+## Validation and Error Handling
+
+The API handles common failure cases explicitly:
+
+| Case | Response |
+|---|---|
+| Unknown short code | `404 Not Found` |
+| Expired URL | `410 Gone` |
+| Duplicate custom alias | `409 Conflict` |
+| Rate limit exceeded | `429 Too Many Requests` |
+| Invalid request / malformed JSON | `400 Bad Request` |
+
+## Automated Tests
+
+The repository includes a focused JUnit 5 + Mockito test suite covering the main utilities, services, cache, rate limiter, token bucket, analytics, and expiry-cleanup behavior.
+
+The current test suite contains **25 test cases with 0 failures**.
+
+| Test Class | Test Method | What it checks |
+|---|---|---|
+| `LruCacheTest` | `get_returnsNull_whenKeyNotPresent` | Cache miss returns null |
+| | `put_thenGet_returnsStoredValue` | Basic put/get works |
+| | `eviction_removesLeastRecentlyUsed` | LRU entry is evicted when capacity is full |
+| | `put_existingKey_updatesValueWithoutGrowingCache` | Re-inserting same key updates value, size stays same |
+| | `invalidate_removesKey` | Invalidated key is gone from cache |
+| `Base62EncoderTest` | `encode_zero_returnsFirstAlphabetChar` | `encode(0)` returns `"0"` |
+| | `encode_62_returnsTwoDigitCode` | `encode(62)` returns `"10"` |
+| | `roundTrip_decodeOfEncode_returnsOriginalId` | `decode(encode(id)) == id` |
+| | `decode_throwsOnInvalidCharacter` | Invalid char throws exception |
+| `TokenBucketTest` | `fullBucket_allowsUpToCapacityRequests` | Full bucket permits exactly capacity requests |
+| | `emptyBucket_rejectsNextRequest` | Drained bucket rejects next request |
+| | `afterWaiting_tokensRefill_andRequestAllowed` | Bucket refills over time |
+| `UrlShortenerServiceTest` | `resolveOriginalUrl_cacheHit_neverCallsRepository` | Cache hit skips DB entirely |
+| | `resolveOriginalUrl_unknownCode_throwsEntityNotFoundException` | Unknown code throws 404 |
+| | `resolveOriginalUrl_expiredMapping_throwsGone` | Expired URL throws 410 Gone |
+| | `createShortUrl_duplicateAlias_throwsConflict` | Duplicate alias throws 409, DB not written |
+| `AnalyticsServiceTest` | `recordClick_savesOneClickEvent` | One click event saved per redirect |
+| | `getAnalytics_returnsCorrectTotalClicks` | Returns correct total click count |
+| | `getAnalytics_unknownCode_throwsEntityNotFoundException` | Unknown code throws 404 |
+| `ExpiryCleanupServiceTest` | `purge_noExpiredUrls_doesNothing` | No-op when nothing expired |
+| | `purge_autoGeneratedExpired_poolsCodeAndDeletesRow` | Auto code evicted from cache, added to pool, row deleted |
+| | `purge_customAliasExpired_deletesButDoesNotPool` | Custom alias deleted but not pooled |
+| `RateLimiterServiceTest` | `withinCapacity_requestsAllowed` | Requests within limit are allowed |
+| | `beyondCapacity_requestRejected` | 4th request rejected on capacity-3 bucket |
+| | `differentIps_haveIndependentBuckets` | One IP's usage doesn't affect another |
+
+### Test database
+
+`src/test/resources/application.yml` configures an **in-memory H2 database** so tests do not require a running PostgreSQL server.
+
+Hibernate uses `create-drop`, keeping test data isolated from real application data.
+
+### Run tests
+
+From the repository root:
+
+```bash
+mvn test
+```
 
 ## Running Locally
 
@@ -231,15 +257,15 @@ Returns the short URL's metadata, total clicks, and recent click information.
 
 - Java 21
 - Maven
-- PostgreSQL, or use the H2 profile
+- PostgreSQL, or the H2 profile
 
-### Option 1: H2 profile
+### H2 profile
 
-The H2 profile is the easiest way to run the application locally without installing PostgreSQL.
+The easiest local setup is the H2 profile:
 
 ```bash
-git clone https://github.com/DragonC-der/URL-shortener
-cd url-shortener
+git clone https://github.com/DragonC-der/URL-shortener.git
+cd URL-shortener
 mvn spring-boot:run -Dspring-boot.run.profiles=h2
 ```
 
@@ -249,25 +275,15 @@ Then open:
 http://localhost:8080
 ```
 
-### Option 2: PostgreSQL
+### PostgreSQL
 
-Create a database named `urlshortener`, then start the application:
+Create a database named `urlshortener`, configure your credentials, and run:
 
 ```bash
 mvn spring-boot:run
 ```
 
-Default local values are:
-
-```text
-Host:     localhost
-Port:     5432
-Database: urlshortener
-Username: postgres
-Password: postgres
-```
-
-For a different environment, override them with:
+The application supports environment variables such as:
 
 ```text
 DATABASE_URL
@@ -277,19 +293,17 @@ APP_BASE_URL
 PORT
 ```
 
-Do not commit real database credentials to GitHub.
+Do not commit real credentials to GitHub.
 
 ## Docker
 
 The repository includes a multi-stage Dockerfile.
 
-Build the image:
-
 ```bash
 docker build -t url-shortener .
 ```
 
-Run it:
+Run with a reachable PostgreSQL instance:
 
 ```bash
 docker run -p 8080:8080 \
@@ -300,8 +314,6 @@ docker run -p 8080:8080 \
   url-shortener
 ```
 
-The application still requires a reachable PostgreSQL database when the PostgreSQL configuration is used.
-
 ## Project Structure
 
 ```text
@@ -309,54 +321,45 @@ url-shortener/
 ├── Dockerfile
 ├── .dockerignore
 ├── pom.xml
-├── src/main/java/com/urlshortener/
-│   ├── UrlShortenerApplication.java
-│   ├── cache/
-│   │   └── LruCache.java
-│   ├── config/
-│   │   └── CacheConfig.java
-│   ├── controller/
-│   │   └── UrlShortenerController.java
-│   ├── dto/
-│   │   ├── AnalyticsResponse.java
-│   │   ├── ShortenRequest.java
-│   │   └── ShortenResponse.java
-│   ├── model/
-│   │   ├── ClickEvent.java
-│   │   ├── FreedCode.java
-│   │   └── UrlMapping.java
-│   ├── repository/
-│   │   ├── ClickEventRepository.java
-│   │   ├── FreedCodeRepository.java
-│   │   └── UrlMappingRepository.java
-│   ├── service/
-│   │   ├── AnalyticsService.java
-│   │   ├── ExpiryCleanupService.java
-│   │   ├── RateLimiterService.java
-│   │   └── UrlShortenerService.java
-│   └── util/
-│       ├── Base62Encoder.java
-│       └── TokenBucket.java
-└── src/main/resources/
-    ├── application.yml
-    ├── application-h2.yml
-    └── static/
-        └── index.html
+├── README.md
+├── src/
+│   ├── main/
+│   │   ├── java/com/urlshortener/
+│   │   │   ├── cache/
+│   │   │   ├── config/
+│   │   │   ├── controller/
+│   │   │   ├── dto/
+│   │   │   ├── model/
+│   │   │   ├── repository/
+│   │   │   ├── service/
+│   │   │   └── util/
+│   │   └── resources/
+│   │       ├── application.yml
+│   │       ├── application-h2.yml
+│   │       └── static/index.html
+│   └── test/
+│       ├── java/com/urlshortener/
+│       │   ├── cache/
+│       │   ├── controller/
+│       │   ├── service/
+│       │   └── util/
+│       └── resources/application.yml
+└──
 ```
 
 ## Limitations
 
-This project is designed to demonstrate backend concepts in a compact implementation. It is **not a distributed production URL-shortening service** yet.
+This project is intentionally compact and is **not a distributed production URL-shortening service yet**.
 
-Important limitations:
+Current limitations include:
 
-- **LRU cache is per-instance and in memory.** Multiple application instances do not share cache state. Redis would be a natural next step.
-- **Rate-limiter state is per-instance and in memory.** Multiple instances would each maintain their own buckets.
-- **Rate-limiter buckets are not currently evicted**, so a very large number of distinct client IPs can increase memory usage.
-- **Analytics writes are synchronous** on the redirect path. A real high-volume deployment could move click events to a message queue and process them asynchronously.
-- **No authentication/authorization** is implemented; analytics are accessible by short code.
-- **Client IPs are stored directly**, so privacy and retention requirements would need additional handling for real-world deployment.
-- **JPA uses `ddl-auto: update`** for convenience. A production deployment would normally use database migrations such as Flyway or Liquibase.
+- LRU cache is in-memory and per application instance
+- Rate-limiter state is in-memory and per application instance
+- Rate-limiter buckets are not currently evicted after inactivity
+- Analytics persistence is synchronous on the redirect path
+- No authentication or per-user URL ownership
+- Client IPs are stored as received; real deployment would need a privacy/retention policy
+- Database schema changes currently rely on JPA `ddl-auto: update` rather than migrations
 
 ## Possible Extensions
 
@@ -364,27 +367,27 @@ Important limitations:
 - Redis/shared storage for distributed rate limiting
 - Kafka/RabbitMQ for asynchronous analytics processing
 - Authentication and per-user URL ownership
-- Per-user analytics and access control
-- Database migrations with Flyway/Liquibase
-- Automated unit/integration tests
-- QR-code generation
-- Bulk URL creation API
+- Flyway/Liquibase database migrations
 - Metrics and observability with Micrometer/Prometheus
+- QR-code generation
+- Bulk URL creation
+- More integration/end-to-end tests
 
 ## What This Project Demonstrates
 
-This project is mainly about practical backend engineering concepts:
+This project demonstrates practical backend engineering concepts including:
 
 - REST API design
-- Spring Boot service/repository architecture
+- Spring Boot controller/service/repository architecture
 - JPA and relational persistence
 - Base62 encoding
 - Cache-aside caching
-- LRU eviction
+- Manual LRU implementation
 - Token-bucket rate limiting
-- URL expiry and background cleanup
+- URL expiry and scheduled cleanup
 - Analytics/event recording
-- Docker-based packaging
-- Awareness of the limitations of in-memory state when moving to multiple instances
+- Docker packaging
+- Automated unit and controller-level tests
+- Awareness of the limitations of in-memory state when scaling to multiple instances
 
-The implementation intentionally keeps the system small enough to understand while providing several useful system-design and backend interview topics to discuss.
+The goal is to keep the implementation small enough to understand while still providing meaningful backend and system-design discussion points.
