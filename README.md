@@ -325,33 +325,52 @@ docker run -p 8080:8080 \
 
 ```text
 url-shortener/
-├── Dockerfile
-├── .dockerignore
-├── pom.xml
-├── README.md
 ├── src/
 │   ├── main/
 │   │   ├── java/com/urlshortener/
 │   │   │   ├── cache/
+│   │   │   │   └── LruCache.java
 │   │   │   ├── config/
+│   │   │   │   └── CacheConfig.java
 │   │   │   ├── controller/
+│   │   │   │   └── UrlShortenerController.java
 │   │   │   ├── dto/
+│   │   │   │   ├── AnalyticsResponse.java
+│   │   │   │   ├── ShortenRequest.java
+│   │   │   │   └── ShortenResponse.java
 │   │   │   ├── model/
+│   │   │   │   ├── ClickEvent.java
+│   │   │   │   ├── FreedCode.java
+│   │   │   │   └── UrlMapping.java
 │   │   │   ├── repository/
+│   │   │   │   ├── ClickEventRepository.java
+│   │   │   │   ├── FreedCodeRepository.java
+│   │   │   │   └── UrlMappingRepository.java
 │   │   │   ├── service/
-│   │   │   └── util/
+│   │   │   │   ├── AnalyticsService.java
+│   │   │   │   ├── ExpiryCleanupService.java
+│   │   │   │   ├── RateLimiterService.java
+│   │   │   │   └── UrlShortenerService.java
+│   │   │   ├── util/
+│   │   │   │   ├── Base62Encoder.java
+│   │   │   │   └── TokenBucket.java
+│   │   │   └── UrlShortenerApplication.java
 │   │   └── resources/
 │   │       ├── application.yml
 │   │       ├── application-h2.yml
-│   │       └── static/index.html
+│   │       └── static/
+│   │           └── index.html
 │   └── test/
 │       ├── java/com/urlshortener/
 │       │   ├── cache/
-│       │   ├── controller/
 │       │   ├── service/
 │       │   └── util/
-│       └── resources/application.yml
-└──|
+│       └── resources/
+│           └── application.yml
+├── Dockerfile
+├── .dockerignore
+├── pom.xml
+└── README.md
 ```
 
 ## Limitations
