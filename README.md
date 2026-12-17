@@ -29,7 +29,6 @@ The project goes beyond a basic `shortCode -> URL` map by implementing:
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Open%20App-blue?style=for-the-badge&logo=render)](https://url-shortener-43x2.onrender.com/)
 
-[**💻 View Source on GitHub**](https://github.com/DragonC-der/URL-shortener)
 
 ## Architecture
 
